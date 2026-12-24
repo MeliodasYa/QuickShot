@@ -21,6 +21,10 @@ public sealed class TrayAppContext : ApplicationContext
             _settings.AutoStartInitialized = true;
             _settings.Save();
         }
+        else
+        {
+            AppSettings.SyncAutoStartPathIfEnabled();
+        }
         _trayIcon = CreateTrayIcon();
 
         var captureMenuItem = new ToolStripMenuItem("立即截图");
@@ -95,16 +99,31 @@ public sealed class TrayAppContext : ApplicationContext
             return;
         }
 
-        _activeOverlay = OverlayForm.CaptureScreenAndCreate(_settings, savedPath =>
+        try
         {
-            _notifyIcon.ShowBalloonTip(2500, "截图已保存", Path.GetFileName(savedPath), ToolTipIcon.Info);
-        });
-        _activeOverlay.FormClosed += (_, _) =>
+            _activeOverlay = OverlayForm.CaptureScreenAndCreate(
+                _settings,
+                savedPath =>
+                {
+                    _notifyIcon.ShowBalloonTip(2500, "截图已保存", Path.GetFileName(savedPath), ToolTipIcon.Info);
+                },
+                errorMessage =>
+                {
+                    _notifyIcon.ShowBalloonTip(3000, "QuickShot", errorMessage, ToolTipIcon.Warning);
+                });
+            _activeOverlay.FormClosed += (_, _) =>
+            {
+                _activeOverlay?.Dispose();
+                _activeOverlay = null;
+            };
+            _activeOverlay.Show();
+        }
+        catch (Exception ex)
         {
             _activeOverlay?.Dispose();
             _activeOverlay = null;
-        };
-        _activeOverlay.Show();
+            _notifyIcon.ShowBalloonTip(3000, "截图启动失败", ex.Message, ToolTipIcon.Warning);
+        }
     }
 
     private void ExitApplication()

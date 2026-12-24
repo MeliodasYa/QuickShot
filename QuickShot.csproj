@@ -9,6 +9,12 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <AssemblyName>QuickShot</AssemblyName>
     <ApplicationIcon>app.ico</ApplicationIcon>
+    <Version>1.1.0</Version>
+    <AssemblyVersion>1.1.0.0</AssemblyVersion>
+    <FileVersion>1.1.0.0</FileVersion>
+    <Product>QuickShot</Product>
+    <Description>Minimalist, zero-latency Windows system tray screenshot tool built with .NET 10 WinForms and native Win32 GDI.</Description>
+    <RepositoryUrl>https://github.com/MeliodasYa/QuickShot</RepositoryUrl>
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
     <Deterministic>true</Deterministic>

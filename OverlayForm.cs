@@ -66,6 +66,7 @@ public sealed class OverlayForm : Form
     private readonly Rectangle _virtualBounds;
     private readonly AppSettings _settings;
     private readonly Action<string>? _notifySaved;
+    private readonly Action<string>? _notifyError;
 
     // DPI-scaled UI metrics
     private float _dpiScale = 1f;
@@ -126,7 +127,8 @@ public sealed class OverlayForm : Form
         IntPtr dcBack, IntPtr bmpBack, IntPtr oldBack,
         Rectangle virtualBounds,
         AppSettings settings,
-        Action<string>? notifySaved)
+        Action<string>? notifySaved,
+        Action<string>? notifyError)
     {
         _dcFull = dcFull;
         _bmpFull = bmpFull;
@@ -140,6 +142,7 @@ public sealed class OverlayForm : Form
         _virtualBounds = virtualBounds;
         _settings = settings;
         _notifySaved = notifySaved;
+        _notifyError = notifyError;
 
         AutoScaleMode = AutoScaleMode.None;
         FormBorderStyle = FormBorderStyle.None;
@@ -160,7 +163,10 @@ public sealed class OverlayForm : Form
         UpdateDpiMetrics();
     }
 
-    public static OverlayForm CaptureScreenAndCreate(AppSettings settings, Action<string>? notifySaved = null)
+    public static OverlayForm CaptureScreenAndCreate(
+        AppSettings settings,
+        Action<string>? notifySaved = null,
+        Action<string>? notifyError = null)
     {
         Rectangle virtualBounds = SystemInformation.VirtualScreen;
         int w = Math.Max(1, virtualBounds.Width);
@@ -205,7 +211,7 @@ public sealed class OverlayForm : Form
                 dcFull, bmpFull, oldFull,
                 dcDimmed, bmpDimmed, oldDimmed,
                 dcBack, bmpBack, oldBack,
-                virtualBounds, settings, notifySaved);
+                virtualBounds, settings, notifySaved, notifyError);
         }
         catch
         {
@@ -943,6 +949,23 @@ public sealed class OverlayForm : Form
             return;
         }
 
+        if (e.Control && e.KeyCode == Keys.A)
+        {
+            e.Handled = true;
+            Point targetPt = _hasMousePos ? _mousePos : PointToClient(Cursor.Position);
+            Rectangle currentScreen = GetLocalScreenBounds(targetPt);
+            if (currentScreen.Width > 0 && currentScreen.Height > 0)
+            {
+                _selection = currentScreen;
+                _state = CaptureState.Selected;
+                _isFullScreenSelection = true;
+                _pendingReselectFromFullScreen = false;
+                UpdateToolbarBounds();
+                Invalidate();
+            }
+            return;
+        }
+
         if (_state != CaptureState.Selected || _selection.Width <= 0 || _selection.Height <= 0)
         {
             return;
@@ -962,8 +985,9 @@ public sealed class OverlayForm : Form
             return;
         }
 
-        int stepX = e.KeyCode == Keys.Left ? -1 : e.KeyCode == Keys.Right ? 1 : 0;
-        int stepY = e.KeyCode == Keys.Up ? -1 : e.KeyCode == Keys.Down ? 1 : 0;
+        int step = e.Shift ? 10 : 1;
+        int stepX = e.KeyCode == Keys.Left ? -step : e.KeyCode == Keys.Right ? step : 0;
+        int stepY = e.KeyCode == Keys.Up ? -step : e.KeyCode == Keys.Down ? step : 0;
         if (stepX != 0 || stepY != 0)
         {
             e.Handled = true;
@@ -971,6 +995,7 @@ public sealed class OverlayForm : Form
             int newX = Math.Clamp(_selection.X + stepX, 0, Math.Max(0, ClientSize.Width - _selection.Width));
             int newY = Math.Clamp(_selection.Y + stepY, 0, Math.Max(0, ClientSize.Height - _selection.Height));
             _selection = new Rectangle(newX, newY, _selection.Width, _selection.Height);
+            UpdateToolbarBounds();
             Invalidate();
         }
     }
@@ -1024,9 +1049,17 @@ public sealed class OverlayForm : Form
     {
         if (_selection.Width <= 0 || _selection.Height <= 0) return;
 
-        using Bitmap cropped = CropSelection();
-        Clipboard.SetDataObject(cropped, copy: true, retryTimes: 10, retryDelay: 50);
-        Close();
+        try
+        {
+            using Bitmap cropped = CropSelection();
+            Clipboard.SetDataObject(cropped, copy: true, retryTimes: 10, retryDelay: 50);
+            Close();
+        }
+        catch (Exception ex)
+        {
+            _notifyError?.Invoke($"复制到剪贴板失败：{ex.Message}");
+            Close();
+        }
     }
 
     private void SaveSelectionToFile()
@@ -1057,7 +1090,22 @@ public sealed class OverlayForm : Form
                 ".bmp" => ImageFormat.Bmp,
                 _ => ImageFormat.Png
             };
-            cropped.Save(dialog.FileName, format);
+            try
+            {
+                cropped.Save(dialog.FileName, format);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(
+                    $"保存截图失败：{ex.Message}\n\n请检查目标目录写入权限或更换路径重试。",
+                    "QuickShot",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+                Show();
+                Activate();
+                Focus();
+                return;
+            }
 
             string? dir = Path.GetDirectoryName(dialog.FileName);
             if (!string.IsNullOrWhiteSpace(dir))

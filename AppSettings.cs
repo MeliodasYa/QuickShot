@@ -69,6 +69,31 @@ public sealed class AppSettings
         }
     }
 
+    public static void SyncAutoStartPathIfEnabled()
+    {
+        try
+        {
+            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(RunRegistryPath, writable: true);
+            if (key?.GetValue(AppRegistryName) is not string current || string.IsNullOrWhiteSpace(current))
+            {
+                return;
+            }
+
+            string? exePath = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(exePath)) return;
+
+            string expected = $"\"{exePath}\"";
+            if (!string.Equals(current.Trim(), expected, StringComparison.OrdinalIgnoreCase))
+            {
+                key.SetValue(AppRegistryName, expected);
+            }
+        }
+        catch
+        {
+            // Ignore registry sync errors at startup.
+        }
+    }
+
     public static bool SetAutoStart(bool enabled)
     {
         try
