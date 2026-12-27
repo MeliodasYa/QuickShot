@@ -10,9 +10,9 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <AssemblyName>QuickShot</AssemblyName>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>2.0.0</Version>
-    <AssemblyVersion>2.0.0.0</AssemblyVersion>
-    <FileVersion>2.0.0.0</FileVersion>
+    <Version>2.0.1</Version>
+    <AssemblyVersion>2.0.1.0</AssemblyVersion>
+    <FileVersion>2.0.1.0</FileVersion>
     <Product>QuickShot</Product>
     <Description>QQ/WeChat-grade, zero-latency Windows screenshot tool with Alt+A hotkey, smart window/UI snapping, full annotations, pin-to-screen, offline WinRT OCR, and scroll capture.</Description>
     <RepositoryUrl>https://github.com/MeliodasYa/QuickShot</RepositoryUrl>

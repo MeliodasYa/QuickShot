@@ -18,11 +18,11 @@
 
 > QQ/WeChat-grade, zero-latency Windows screenshot utility built with .NET 10 WinForms, native Win32 GDI, UI Automation window snapping, and zero-dependency offline WinRT OCR.
 
-## 核心特性（v2.0.0）
+## 核心特性（v2.0.1）
 
-- **全局快捷键 `Alt + A`（防冲突自动接管）**：
-  - 默认绑定与微信一致的 **`Alt + A`** 全局快捷键，任意界面 0ms 瞬时唤起；
-  - 若 `Alt + A` 已被其他后台软件（如 QQ / 微信）占用，自动无缝启用极轻量 Win32 低级键盘钩子（`WH_KEYBOARD_LL`）精准接管，绝不哑火；右键托盘菜单亦支持随时切换 `Ctrl + Alt + A` / `F1` / `PrintScreen`。
+- **全局快捷键 `Alt + A`（默认低优先级让位，不抢微信 / QQ）**：
+  - 默认绑定 `Alt + A` 并开启「**优先微信 / QQ 截图（热键让位）**」：QuickShot 永不持久霸占系统热键，无论微信/QQ 先启动还是后启动都能优先响应 `Alt + A`；
+  - 当微信/QQ 未开启或未占用 `Alt + A` 时，QuickShot 通过 0.1ms 实时探测无缝兜底接管；也可随时单击右下角托盘图标直接调用 QuickShot，或在托盘菜单中切换为强接管模式 / `Ctrl + Alt + A` / `F1` / `PrintScreen`。
 - **智能窗口与 UI 控件自动吸附**：
   - 呼出截图后鼠标滑过任意窗口、任务栏、浏览器面板或控件，实时高精度贴合（基于 `DWMWA_EXTENDED_FRAME_BOUNDS` 剔除 Windows 阴影虚边 + 后台 COM UI Automation 子元素识别）；
   - 单击直接锁定选区，拖拽无缝转为自由框选；悬停时按 `Tab` 可在「子控件 / 整窗」间切换，随时按 `Ctrl + A` 全选当前屏幕。

@@ -11,6 +11,7 @@ public sealed class TrayAppContext : ApplicationContext
     private readonly GlobalHotkeyManager _hotkeyManager;
 
     private readonly ToolStripMenuItem _captureMenuItem;
+    private readonly ToolStripMenuItem _yieldPriorityMenuItem;
     private readonly ToolStripMenuItem _windowSnapMenuItem;
     private readonly ToolStripMenuItem _closeAllPinsMenuItem;
     private readonly ToolStripMenuItem _autoStartMenuItem;
@@ -52,6 +53,18 @@ public sealed class TrayAppContext : ApplicationContext
         AddHotkeyPresetItem(hotkeyRoot, HotkeyPreset.CtrlAltA, "Ctrl + Alt + A（同 QQ）");
         AddHotkeyPresetItem(hotkeyRoot, HotkeyPreset.F1, "F1（单键极速）");
         AddHotkeyPresetItem(hotkeyRoot, HotkeyPreset.PrintScreen, "PrintScreen");
+
+        _yieldPriorityMenuItem = new ToolStripMenuItem("优先微信 / QQ 截图（热键让位）")
+        {
+            CheckOnClick = true,
+            Checked = _settings.YieldToOtherApps
+        };
+        _yieldPriorityMenuItem.Click += (_, _) =>
+        {
+            _settings.YieldToOtherApps = _yieldPriorityMenuItem.Checked;
+            _settings.Save();
+            ApplyHotkey(_settings.GetHotkeyPreset(), showFeedback: true);
+        };
 
         _windowSnapMenuItem = new ToolStripMenuItem("智能识别窗口与控件")
         {
@@ -97,6 +110,7 @@ public sealed class TrayAppContext : ApplicationContext
             delayCaptureMenuItem,
             new ToolStripSeparator(),
             hotkeyRoot,
+            _yieldPriorityMenuItem,
             _windowSnapMenuItem,
             _closeAllPinsMenuItem,
             new ToolStripSeparator(),
@@ -134,17 +148,19 @@ public sealed class TrayAppContext : ApplicationContext
 
     private void ApplyHotkey(HotkeyPreset preset, bool showFeedback)
     {
-        bool ok = _hotkeyManager.Register(preset, out bool usedFallbackHook, out int win32Err);
+        bool yieldMode = _settings.YieldToOtherApps;
+        bool ok = _hotkeyManager.Register(preset, yieldMode, out bool usedFallbackHook, out int win32Err);
         foreach (var kv in _hotkeyMenuItems)
         {
             kv.Value.Checked = kv.Key == preset;
         }
+        _yieldPriorityMenuItem.Checked = yieldMode;
 
         string label = GlobalHotkeyManager.GetDisplayLabel(preset);
-        _captureMenuItem.Text = $"立即截图 ({label})";
+        _captureMenuItem.Text = yieldMode ? $"立即截图 ({label} 兜底)" : $"立即截图 ({label})";
 
         string tooltip = ok
-            ? $"QuickShot - {label} 截图"
+            ? (yieldMode ? $"QuickShot - {label}（优先微信/QQ）" : $"QuickShot - {label} 截图")
             : "QuickShot - 点击截图（热键注册失败）";
         _notifyIcon.Text = tooltip.Length > 63 ? tooltip[..63] : tooltip;
 
@@ -157,8 +173,10 @@ public sealed class TrayAppContext : ApplicationContext
         }
         else if (showFeedback)
         {
-            string modeNote = usedFallbackHook ? "（已自动接管系统占用）" : string.Empty;
-            _notifyIcon.ShowBalloonTip(2200, "QuickShot 快捷键已更新", $"当前全局截图快捷键：{label}{modeNote}", ToolTipIcon.Info);
+            string modeNote = yieldMode
+                ? "（低优先级让位：优先微信/QQ，未占用时自动触发）"
+                : (usedFallbackHook ? "（强接管模式：覆盖系统占用）" : "（原生热键模式）");
+            _notifyIcon.ShowBalloonTip(2400, "QuickShot 快捷键已更新", $"当前快捷键：{label}{modeNote}", ToolTipIcon.Info);
         }
     }
 
@@ -294,9 +312,13 @@ public sealed class TrayAppContext : ApplicationContext
     private void ShowShortcutCheatSheet()
     {
         string hotkey = GlobalHotkeyManager.GetDisplayLabel(_hotkeyManager.CurrentPreset);
-        string hookMode = _hotkeyManager.IsUsingLowLevelHook ? "低级钩子接管（防冲突）" : "系统原生热键";
+        string hookMode = _hotkeyManager.YieldToOtherApps
+            ? (_hotkeyManager.IsOwnedByAnotherApp()
+                ? "低优先级让位中（当前由微信/QQ等应用优先响应）"
+                : "低优先级兜底中（当前无冲突，由 QuickShot 响应）")
+            : (_hotkeyManager.IsUsingLowLevelHook ? "强接管模式" : "系统原生热键");
         MessageBox.Show(
-            $"QuickShot v2.0.0 — QQ/微信级极速截图工具\n\n" +
+            $"QuickShot v2.0.1 — QQ/微信级极速截图工具\n\n" +
             $"【触发截图】\n" +
             $"• {hotkey}（当前模式：{hookMode}）或单击托盘图标\n" +
             $"• 鼠标悬停自动吸附窗口与子控件，按 Tab 切换整窗/控件\n" +

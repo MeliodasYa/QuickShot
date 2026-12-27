@@ -19,6 +19,7 @@ public sealed class AppSettings
     public string LastSaveDirectory { get; set; } = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
     public bool AutoStartInitialized { get; set; } = false;
     public string Hotkey { get; set; } = nameof(HotkeyPreset.AltA);
+    public bool YieldToOtherApps { get; set; } = true;
     public bool EnableWindowSnap { get; set; } = true;
     public int AnnotationColorArgb { get; set; } = Color.FromArgb(255, 59, 48).ToArgb();
     public int StrokeSizeIndex { get; set; } = 1; // 0 = Small, 1 = Medium, 2 = Large

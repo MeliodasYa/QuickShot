@@ -1,17 +1,26 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace QuickShot;
 
 /// <summary>
-/// Registers the global screenshot hotkey (default Alt+A).
-/// Uses RegisterHotKey first; if another background app (e.g. QQ / WeChat) already registered it
-/// (ERROR_HOTKEY_ALREADY_REGISTERED = 1409), seamlessly falls back to a minimal Win32 WH_KEYBOARD_LL
-/// hook so the user's chosen shortcut always responds immediately without conflict.
+/// Registers the global screenshot hotkey (default Alt+A) with two priority modes:
+///
+/// 1. Low-priority yield mode (YieldToOtherApps = true, DEFAULT):
+///    - NEVER squats on RegisterHotKey persistently, so WeChat / QQ / other apps can freely
+///      register Alt+A whether they start BEFORE or AFTER QuickShot.
+///    - Listens via a minimal WH_KEYBOARD_LL hook. On keypress, runs a ~0.1ms RegisterHotKey probe:
+///      • If another app (e.g. WeChat / QQ) currently owns the hotkey (ERROR 1409), QuickShot
+///        immediately passes the key through untouched so WeChat / QQ keeps top priority.
+///      • If NO other app owns the hotkey (e.g. WeChat & QQ are closed), QuickShot seamlessly
+///        steps in as the fallback screenshot tool.
+///
+/// 2. Takeover mode (YieldToOtherApps = false):
+///    - Registers via RegisterHotKey first; if occupied, takes over via WH_KEYBOARD_LL.
 /// </summary>
 public sealed class GlobalHotkeyManager : NativeWindow, IDisposable
 {
     private const int HotkeyId = 0x5153; // "QS"
+    private const int ProbeHotkeyId = 0x5154;
     private const int WmHotkey = 0x0312;
     private const int WmAppHotkey = 0x8001;
     private const int WhKeyboardLl = 13;
@@ -54,12 +63,14 @@ public sealed class GlobalHotkeyManager : NativeWindow, IDisposable
     private readonly LowLevelKeyboardProc _hookProcDelegate;
 
     private HotkeyPreset _currentPreset = HotkeyPreset.AltA;
+    private bool _yieldToOtherApps = true;
     private bool _isRegisteredViaApi;
     private IntPtr _hookHandle = IntPtr.Zero;
     private bool _targetKeyConsumed;
     private bool _disposed;
 
     public HotkeyPreset CurrentPreset => _currentPreset;
+    public bool YieldToOtherApps => _yieldToOtherApps;
     public bool IsActive => _isRegisteredViaApi || _hookHandle != IntPtr.Zero;
     public bool IsUsingLowLevelHook => _hookHandle != IntPtr.Zero;
 
@@ -84,12 +95,29 @@ public sealed class GlobalHotkeyManager : NativeWindow, IDisposable
         _ => "Alt + A"
     };
 
-    public bool Register(HotkeyPreset preset, out bool usedFallbackHook, out int win32Error)
+    public bool Register(HotkeyPreset preset, bool yieldToOtherApps, out bool usedFallbackHook, out int win32Error)
     {
         UnregisterAll();
         _currentPreset = preset;
+        _yieldToOtherApps = yieldToOtherApps;
         usedFallbackHook = false;
         win32Error = 0;
+
+        if (yieldToOtherApps)
+        {
+            // Do NOT squat on RegisterHotKey so WeChat / QQ can always register the shortcut freely
+            // regardless of launch order. Use a non-blocking low-level listener that checks ownership live.
+            IntPtr modHandle = GetModuleHandle(null);
+            _hookHandle = SetWindowsHookEx(WhKeyboardLl, _hookProcDelegate, modHandle, 0);
+            if (_hookHandle != IntPtr.Zero)
+            {
+                usedFallbackHook = true;
+                return true;
+            }
+
+            win32Error = Marshal.GetLastWin32Error();
+            return false;
+        }
 
         (uint modifiers, uint vk) = GetWin32Binding(preset);
 
@@ -101,7 +129,7 @@ public sealed class GlobalHotkeyManager : NativeWindow, IDisposable
 
         win32Error = Marshal.GetLastWin32Error();
 
-        // Fallback to low-level keyboard hook when another application already owns the hotkey.
+        // Takeover mode fallback when another application already owns the hotkey.
         IntPtr moduleHandle = GetModuleHandle(null);
         _hookHandle = SetWindowsHookEx(WhKeyboardLl, _hookProcDelegate, moduleHandle, 0);
         if (_hookHandle != IntPtr.Zero)
@@ -112,6 +140,23 @@ public sealed class GlobalHotkeyManager : NativeWindow, IDisposable
 
         win32Error = Marshal.GetLastWin32Error();
         return false;
+    }
+
+    /// <summary>
+    /// Live ~0.1ms probe checking whether another application (e.g. WeChat / QQ) currently owns the hotkey.
+    /// </summary>
+    public bool IsOwnedByAnotherApp() => IsHotkeyOwnedByAnotherApp(_currentPreset);
+
+    public static bool IsHotkeyOwnedByAnotherApp(HotkeyPreset preset)
+    {
+        (uint modifiers, uint vk) = GetWin32Binding(preset);
+        bool free = RegisterHotKey(IntPtr.Zero, ProbeHotkeyId, modifiers | ModNoRepeat, vk);
+        if (free)
+        {
+            UnregisterHotKey(IntPtr.Zero, ProbeHotkeyId);
+            return false;
+        }
+        return true;
     }
 
     public void UnregisterAll()
@@ -161,6 +206,14 @@ public sealed class GlobalHotkeyManager : NativeWindow, IDisposable
                     {
                         if (MatchesModifiers(_currentPreset, info.Flags))
                         {
+                            // In low-priority yield mode, if WeChat / QQ / another app owns this hotkey,
+                            // pass the keystroke straight through without swallowing or opening QuickShot.
+                            if (_yieldToOtherApps && IsHotkeyOwnedByAnotherApp(_currentPreset))
+                            {
+                                _targetKeyConsumed = false;
+                                return CallNextHookEx(_hookHandle, nCode, wParam, lParam);
+                            }
+
                             if (!_targetKeyConsumed)
                             {
                                 _targetKeyConsumed = true;
